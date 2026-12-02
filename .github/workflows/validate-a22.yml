@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: ['tools/a22/**', '.github/workflows/validate-a22.yml']
+  pull_request:
+    paths: ['tools/a22/**', '.github/workflows/validate-a22.yml']
   workflow_dispatch:
 permissions:
   contents: read
