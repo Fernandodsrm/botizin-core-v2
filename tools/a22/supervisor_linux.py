@@ -61,6 +61,23 @@ def running_commands():
         except (OSError,IndexError,ValueError):
             continue
 
+def tunnel_command_verified(pid,args):
+    """Identify only our tunnel; allow relative executable after checking cwd."""
+    if not args or "run" not in args or "--profile" not in args:
+        return False
+    index=args.index("--profile")
+    if index+1>=len(args) or args[index+1]!="botizin-a22":
+        return False
+    if args[0]==str(TUNNEL):
+        return True
+    if args[0]!="./tunnel-client":
+        return False
+    try:
+        # PRoot/legacy shell launch: never trust a relative binary by name alone.
+        return os.path.samefile(f"/proc/{pid}/cwd", TUNNEL.parent)
+    except OSError:
+        return False
+
 def pids(kind):
     found=[]
     for pid,args in running_commands():
@@ -68,10 +85,7 @@ def pids(kind):
             if args[0] in (str(PYTHON),str(PYTHON)+"3") and (str(SERVER) in args[1:] or "servidor.py" in args[1:]):
                 found.append(pid)
         elif kind=="tunnel":
-            if args[0]!=str(TUNNEL) or "run" not in args or "--profile" not in args:
-                continue
-            index=args.index("--profile")
-            if index+1<len(args) and args[index+1]=="botizin-a22":
+            if tunnel_command_verified(pid,args):
                 found.append(pid)
     return found
 
@@ -141,6 +155,10 @@ def write_state(mcp,tunnel,last_mcp,last_tunnel,network):
         os.replace(temp,STATE)
     finally:
         if temp and os.path.exists(temp):os.unlink(temp)
+
+def map_due(mcp,now,last_map):
+    # LAN discovery must continue when external tunnel /readyz is 503.
+    return bool(mcp and now-last_map>MAP_INTERVAL)
 
 def main():
     with Path("/root/.botizin-supervisor.lock").open("w") as lock:
@@ -212,7 +230,7 @@ def main():
                     tunnel_bad_since=now
 
             # 3. Discovery is read-only and never blocks startup of MCP/tunnel.
-            if mcp and health==200 and MAPPER.is_file() and now-last_map>MAP_INTERVAL:
+            if map_due(mcp,now,last_map) and MAPPER.is_file():
                 if map_proc is None or map_proc.poll() is not None:
                     with (ROOT/"mapa.log").open("ab") as out:
                         map_proc=subprocess.Popen(["/usr/bin/python3",str(MAPPER)],
