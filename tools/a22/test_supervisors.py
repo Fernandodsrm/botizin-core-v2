@@ -44,6 +44,23 @@ class Tests(unittest.TestCase):
             self.assertEqual(supervisor.pids("mcp"),[11])
         with mock.patch.object(supervisor,"running_commands",return_value=cmds):
             self.assertEqual(supervisor.pids("tunnel"),[12])
+    def test_relative_tunnel_requires_verified_cwd(self):
+        commands=[(17,["./tunnel-client","run","--profile","botizin-a22"]),
+                  (18,["./tunnel-client","run","--profile","another"])]
+        with mock.patch.object(supervisor,"running_commands",return_value=commands), \
+             mock.patch.object(supervisor.os.path,"samefile",return_value=True) as same:
+            self.assertEqual(supervisor.pids("tunnel"),[17])
+            same.assert_called_once_with("/proc/17/cwd",supervisor.TUNNEL.parent)
+        with mock.patch.object(supervisor,"running_commands",return_value=commands), \
+             mock.patch.object(supervisor.os.path,"samefile",return_value=False):
+            self.assertEqual(supervisor.pids("tunnel"),[])
+
+    def test_map_refresh_not_gated_by_external_tunnel(self):
+        # mcp ready + interval elapsed is sufficient even if remote /readyz=503.
+        self.assertTrue(supervisor.map_due(True,supervisor.MAP_INTERVAL+1,0))
+        self.assertFalse(supervisor.map_due(False,supervisor.MAP_INTERVAL+1,0))
+        self.assertFalse(supervisor.map_due(True,supervisor.MAP_INTERVAL-1,0))
+
     def test_wroom_verified_by_identity(self):
         data=b"BOTIZIN WROOM V0.0.38\nIP: 192.168.0.3\nWIFI: OK\nLED_STATE: OFF\n"
         with mock.patch.object(mapper.urllib.request,"urlopen",return_value=Response(data)):
