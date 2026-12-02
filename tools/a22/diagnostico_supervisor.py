@@ -146,6 +146,44 @@ def board_summary():
     return out
 
 
+def legacy_shell_kind(raw):
+    """Classify known old loop launchers without returning their command lines."""
+    parts=[p for p in raw.split(b"\0") if p]
+    if not parts:
+        return None
+    program=parts[0].rsplit(b"/",1)[-1]
+    if program not in (b"sh", b"bash"):
+        return None
+    command=b" ".join(parts[1:])
+    if b"while true" not in command:
+        return None
+    if b"/root/botizin-mcp" in command and b"servidor.py" in command:
+        return "mcp"
+    if b"/root/botizin-tunnel" in command and b"tunnel-client" in command:
+        return "tunnel"
+    return None
+
+
+def legacy_initiators():
+    """Count old shell keepalive loops; never expose credentials or raw /proc."""
+    counts={"mcp":0,"tunnel":0}
+    try:
+        proc_dirs=Path("/proc").iterdir()
+        for proc in proc_dirs:
+            if not proc.name.isdigit():
+                continue
+            try:
+                raw=(proc/"cmdline").read_bytes()[:8192]
+                kind=legacy_shell_kind(raw)
+                if kind:
+                    counts[kind]+=1
+            except (OSError,ValueError):
+                continue
+    except OSError:
+        pass
+    return counts
+
+
 def collect():
     supervisor, err = read_json(SUPERVISOR)
     state_fresh, age = recent(SUPERVISOR, 120)
@@ -154,6 +192,7 @@ def collect():
     ssh = port_open(8022)
     macro_port = port_open(8080)
     processes = {}
+    legacy=legacy_initiators()
     if state_fresh and supervisor:
         for kind in ("mcp", "tunnel"):
             value = supervisor.get(kind, {})
@@ -174,6 +213,8 @@ def collect():
             problems.append("tunel_http_sem_pid_identificado")
     if processes.get("mcp", {}).get("quantidade", 0) > 1:
         problems.append("mcp_multiplos_processos_aparentes")
+    if state_fresh and supervisor and any(legacy.values()):
+        problems.append("iniciadores_legados_paralelos")
     if not ssh:
         problems.append("ssh_indisponivel")
     if not state_fresh:
@@ -208,6 +249,7 @@ def collect():
             "tailscale_vpn": "nao_verificado",
         },
         "supervisor": {
+            "iniciadores_legados": legacy,
             "estado_disponivel": supervisor is not None,
             "estado_recente": state_fresh,
             "estado_idade_segundos": age,
