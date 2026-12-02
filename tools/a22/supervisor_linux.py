@@ -18,6 +18,7 @@ SERVER=ROOT/"servidor.py"
 TUNNEL=Path("/root/botizin-tunnel/tunnel-client")
 PROFILE=Path("/root/.config/tunnel-client/botizin-a22.yaml")
 KEY=Path("/root/.botizin-control-plane-key")
+LEGACY_KEY=Path("/root/.botizin-tunnel-key")
 MAPPER=ROOT/"botizin-mapa.py"
 DIAGNOSTIC=ROOT/"diagnostico_supervisor.py"
 LOG=ROOT/"supervisor.log"
@@ -62,21 +63,35 @@ def running_commands():
             continue
 
 def tunnel_command_verified(pid,args):
-    """Identify only our tunnel; allow relative executable after checking cwd."""
+    """Only the primary 18080 tunnel. Never stop fallback 18081 sessions."""
     if not args or "run" not in args or "--profile" not in args:
         return False
     index=args.index("--profile")
     if index+1>=len(args) or args[index+1]!="botizin-a22":
         return False
-    if args[0]==str(TUNNEL):
-        return True
-    if args[0]!="./tunnel-client":
-        return False
+    if args[0]!=str(TUNNEL):
+        if args[0]!="./tunnel-client":
+            return False
+        try:
+            # PRoot/legacy shell launch: never trust a relative binary by name alone.
+            if not os.path.samefile(f"/proc/{pid}/cwd", TUNNEL.parent):
+                return False
+        except OSError:
+            return False
+    if "--health.listen-addr" in args:
+        i=args.index("--health.listen-addr")
+        if i+1>=len(args) or args[i+1]!="127.0.0.1:18080":
+            return False
     try:
-        # PRoot/legacy shell launch: never trust a relative binary by name alone.
-        return os.path.samefile(f"/proc/{pid}/cwd", TUNNEL.parent)
+        data=(Path("/proc")/str(pid)/"environ").read_bytes()[:65536]
+        for field in data.split(bytes([0])):
+            if field.startswith(b"HEALTH_LISTEN_ADDR="):
+                return field==b"HEALTH_LISTEN_ADDR=127.0.0.1:18080"
     except OSError:
-        return False
+        # Unknown environment is allowed only for an explicitly configured port.
+        if "--health.listen-addr" not in args:
+            return False
+    return True
 
 def pids(kind):
     found=[]
@@ -102,12 +117,19 @@ def start_tunnel():
     if not TUNNEL.is_file() or not PROFILE.is_file():
         note("TUNNEL: missing executable or profile; no installation attempted")
         return
-    try:key=KEY.read_text(encoding="utf-8").strip()
-    except OSError:
-        note("TUNNEL: private key file absent; cannot auto-start")
-        return
-    if not key.startswith("sk-") or len(key)<30:
-        note("TUNNEL: invalid private key format; refusing startup")
+    # The legacy launcher used a different private key file. The active
+    # emergency tunnel was verified with that file; prefer it if present.
+    key=None
+    for candidate in (LEGACY_KEY, KEY):
+        try:
+            value=candidate.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if value.startswith("sk-") and len(value)>=30:
+            key=value
+            break
+    if key is None:
+        note("TUNNEL: no valid existing local key; refusing startup")
         return
     env=os.environ.copy()
     env["CONTROL_PLANE_API_KEY"]=key
