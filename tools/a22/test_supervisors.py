@@ -60,6 +60,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(supervisor.map_due(True,supervisor.MAP_INTERVAL+1,0))
         self.assertFalse(supervisor.map_due(False,supervisor.MAP_INTERVAL+1,0))
         self.assertFalse(supervisor.map_due(True,supervisor.MAP_INTERVAL-1,0))
+        self.assertFalse(supervisor.map_due(True,supervisor.MAP_INTERVAL,0))
 
     def test_wroom_verified_by_identity(self):
         data=b"BOTIZIN WROOM V0.0.38\nIP: 192.168.0.3\nWIFI: OK\nLED_STATE: OFF\n"
