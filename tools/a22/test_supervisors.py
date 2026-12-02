@@ -48,12 +48,24 @@ class Tests(unittest.TestCase):
         commands=[(17,["./tunnel-client","run","--profile","botizin-a22"]),
                   (18,["./tunnel-client","run","--profile","another"])]
         with mock.patch.object(supervisor,"running_commands",return_value=commands), \
-             mock.patch.object(supervisor.os.path,"samefile",return_value=True) as same:
+             mock.patch.object(supervisor.os.path,"samefile",return_value=True) as same, \
+             mock.patch.object(supervisor.Path,"read_bytes",return_value=b"HEALTH_LISTEN_ADDR=127.0.0.1:18080\\0"):
             self.assertEqual(supervisor.pids("tunnel"),[17])
             same.assert_called_once_with("/proc/17/cwd",supervisor.TUNNEL.parent)
         with mock.patch.object(supervisor,"running_commands",return_value=commands), \
              mock.patch.object(supervisor.os.path,"samefile",return_value=False):
             self.assertEqual(supervisor.pids("tunnel"),[])
+
+    def test_fallback_tunnel_18081_must_not_be_restarted_by_primary_supervisor(self):
+        commands=[(17,[str(supervisor.TUNNEL),"run","--profile","botizin-a22"]),
+                  (18,[str(supervisor.TUNNEL),"run","--profile","botizin-a22",
+                       "--health.listen-addr","127.0.0.1:18080"])]
+        def env(self):
+            return (b"HEALTH_LISTEN_ADDR=127.0.0.1:18081\\0"
+                    if "/17/" in str(self) else b"OTHER=1\\0")
+        with mock.patch.object(supervisor,"running_commands",return_value=commands), \
+             mock.patch.object(supervisor.Path,"read_bytes",env):
+            self.assertEqual(supervisor.pids("tunnel"),[18])
 
     def test_map_refresh_not_gated_by_external_tunnel(self):
         # mcp ready + interval elapsed is sufficient even if remote /readyz=503.
