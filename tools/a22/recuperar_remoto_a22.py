@@ -69,7 +69,7 @@ def snapshot():
             continue
         try:
             cmd=[s.decode("utf-8","replace") for s in
-                 (item/"cmdline").read_bytes().split(b"\\0") if s]
+                 (item/"cmdline").read_bytes().split(b"\0") if s]
             if not cmd:
                 continue
             try:
@@ -109,7 +109,7 @@ def command_kind(pid,argv,cwd):
                 "primary" if argv[j+1].endswith(f":{PRIMARY}") else None)
         try:
             env=(Path("/proc")/str(pid)/"environ").read_bytes()[:65536]
-            tags=[x for x in env.split(b"\\0") if x.startswith(b"HEALTH_LISTEN_ADDR=")]
+            tags=[x for x in env.split(b"\0") if x.startswith(b"HEALTH_LISTEN_ADDR=")]
             if tags:
                 return "fallback" if tags[0]==b"HEALTH_LISTEN_ADDR=127.0.0.1:18081" else (
                     "primary" if tags[0]==b"HEALTH_LISTEN_ADDR=127.0.0.1:18080" else None)
