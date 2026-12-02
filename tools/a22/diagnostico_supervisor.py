@@ -168,6 +168,12 @@ def collect():
         problems.append("mcp_indisponivel")
     if tunnel != 200:
         problems.append("tunel_nao_pronto")
+        # An HTTP response means the listener exists, but PID ownership may
+        # be invisible to the supervisor (legacy shell/PRoot process).
+        if tunnel != 0 and processes.get("tunnel", {}).get("quantidade") == 0:
+            problems.append("tunel_http_sem_pid_identificado")
+    if processes.get("mcp", {}).get("quantidade", 0) > 1:
+        problems.append("mcp_multiplos_processos_aparentes")
     if not ssh:
         problems.append("ssh_indisponivel")
     if not state_fresh:
