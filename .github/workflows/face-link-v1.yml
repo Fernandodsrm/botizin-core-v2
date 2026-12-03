@@ -1,0 +1,22 @@
+name: Face-Link v1 contract
+on:
+  push:
+    paths:
+      - 'tools/face_link/**'
+      - '.github/workflows/face-link-v1.yml'
+  pull_request:
+    paths:
+      - 'tools/face_link/**'
+      - '.github/workflows/face-link-v1.yml'
+jobs:
+  contract-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test Face-Link v1 preflight
+        run: python -m unittest discover -s tools/face_link/tests -v
