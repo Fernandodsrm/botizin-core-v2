@@ -3,7 +3,7 @@
 
 Runs in A22 Debian PRoot, via SSH from A35. Does not reboot Android, touch
 Termux SSH, modify ESP32, kill unverified processes or expose credentials.
-Uses a healthy temporary 18081 connection as a safety prerequisite.
+Uses a healthy 18081 fallback or explicit SSH-only mode with proven port owner.
 """
 import argparse
 import datetime as dt
@@ -119,6 +119,85 @@ def command_kind(pid,argv,cwd):
     return None
 
 
+def port_owner_pids(port):
+    """Map LISTEN socket inode to owning PID without netstat/ss or new packages.
+
+    In Android/PRoot some /proc entries may not be visible. In that case
+    return no verified owner and refuse the repair instead of guessing.
+    """
+    inodes=set()
+    for table in (Path("/proc/net/tcp"),Path("/proc/net/tcp6")):
+        try:
+            rows=table.read_text(encoding="ascii").splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            fields=row.split()
+            if len(fields)<10 or fields[3]!="0A":
+                continue
+            try:
+                observed=int(fields[1].rsplit(":",1)[1],16)
+            except (ValueError,IndexError):
+                continue
+            if observed==port:
+                inodes.add(fields[9])
+    owners=set()
+    if not inodes:
+        return owners
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            for fd in (proc/"fd").iterdir():
+                try:
+                    link=os.readlink(fd)
+                    if link.startswith("socket:[") and link[8:-1] in inodes:
+                        owners.add(int(proc.name))
+                except (OSError,ValueError):
+                    continue
+        except OSError:
+            continue
+    return owners
+
+
+def primary_owner_verified():
+    """Require one owner of 18080, with known executable + exact profile."""
+    owners=port_owner_pids(PRIMARY)
+    if len(owners)!=1:
+        return None
+    pid=next(iter(owners))
+    processes={item[0]:(item[1],item[2]) for item in snapshot()}
+    record=processes.get(pid)
+    if not record:
+        return None
+    argv,cwd=record
+    if not argv or "run" not in argv or "--profile" not in argv:
+        return None
+    index=argv.index("--profile")
+    if index+1>=len(argv) or argv[index+1]!="botizin-a22":
+        return None
+    if argv[0] not in (str(TUNNEL_DIR/"tunnel-client"),"./tunnel-client"):
+        return None
+    if argv[0]=="./tunnel-client" and not (
+            cwd==str(TUNNEL_DIR) or cwd.endswith("/root/botizin-tunnel")):
+        return None
+    # An explicit alternate listening port would make this ambiguous.
+    if "--health.listen-addr" in argv:
+        i=argv.index("--health.listen-addr")
+        if i+1>=len(argv) or argv[i+1]!=f"127.0.0.1:{PRIMARY}":
+            return None
+    try:
+        environment=(Path("/proc")/str(pid)/"environ").read_bytes()[:65536]
+        for field in environment.split(b"\0"):
+            if field.startswith(b"HEALTH_LISTEN_ADDR=") and (
+                    field!=f"HEALTH_LISTEN_ADDR=127.0.0.1:{PRIMARY}".encode()):
+                return None
+    except OSError:
+        # We verified port ownership via inode and the profile via argv.
+        pass
+    return pid
+
+
 def inventory():
     found={k:[] for k in ("primary","fallback","supervisor","legacy_tunnel_loop","legacy_mcp_loop")}
     for pid,argv,cwd in snapshot():
@@ -196,14 +275,21 @@ def apply(args):
     if h0==200:
         say("Túnel principal já está pronto. Nenhum reinício necessário.")
         return 0
-    if h1!=200:
-        raise Refuse("Sem contingência 18081 confirmada: não vou arriscar acesso remoto.")
+    ssh_only=h1!=200
+    if ssh_only and not args.ssh_only:
+        raise Refuse("Sem contingência 18081. Necessário modo explícito --ssh-only com proprietário da porta confirmado.")
     if len(inv["supervisor"])!=1:
         raise Refuse("Esperado um único supervisor Linux reconhecido. Sem alterações.")
-    if len(inv["primary"])!=1 or len(inv["fallback"])!=1:
-        raise Refuse("Não consigo separar com segurança o túnel principal do temporário. Sem alterações.")
     if len(inv["legacy_tunnel_loop"])>1 or len(inv["legacy_mcp_loop"])>1:
         raise Refuse("Iniciadores legados ambíguos. Sem alterações.")
+    primary_pid=primary_owner_verified()
+    if primary_pid is None:
+        raise Refuse("Não foi possível atribuir a porta 18080 a um único processo de túnel verificado; nada será encerrado.")
+    if not ssh_only and len(inv["fallback"])!=1:
+        raise Refuse("A contingência 18081 respondeu, mas seu processo não foi identificado; sem alterações.")
+    if ssh_only:
+        say("MODO SSH: única rota de administração é SSH 8022; túnel reserva indisponível.")
+    say("Porta 18080 pertence a um único túnel verificado; PID "+str(primary_pid))
     sources=obtain_sources(args.ref)
     say("Candidatos carregados de commit imutável e compilados com sucesso.")
     if not args.apply:
@@ -231,14 +317,17 @@ def apply(args):
                 if pid in inventory()[kind]:
                     signal_verified(pid,kind)
         time.sleep(2)
-        if inv["primary"][0] in inventory()["primary"]:
-            signal_verified(inv["primary"][0],"primary")
+        if primary_owner_verified()==primary_pid:
+            os.kill(primary_pid,signal.SIGTERM)
+            say("Parada solicitada para proprietário verificado da porta 18080 PID "+str(primary_pid))
         else:
-            raise Refuse("Túnel principal mudou durante reparo; verificar antes de agir.")
+            raise Refuse("Proprietário da porta 18080 mudou durante a operação; parada cancelada.")
         if not wait_unready(PRIMARY,12):
             raise Refuse("Porta 18080 permanece ocupada após parar processo verificado.")
-        if ready(FALLBACK)!=200:
+        if not ssh_only and ready(FALLBACK)!=200:
             raise Refuse("Túnel temporário deixou de responder; abortando sem SSH/reboot.")
+        if not listening(SSH_PORT):
+            raise Refuse("SSH 8022 indisponível; operação interrompida.")
         new_pid=new_supervisor()
         say("Supervisor v2 reiniciado, PID "+str(new_pid)+". Verificando túnel principal...")
         for _ in range(45):
@@ -251,7 +340,7 @@ def apply(args):
         raise Refuse("Principal não ficou pronto. Contingência 18081 preservada.")
     except Exception:
         restore(backups)
-        say("ALERTA: restaurei fontes antigas. SSH e túnel de contingência não foram encerrados.")
+        say("ALERTA: restaurei fontes antigas. Nenhum comando foi enviado ao SSH nem às ESP32.")
         raise
 
 
@@ -259,6 +348,8 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--ref",required=True)
     parser.add_argument("--apply",action="store_true")
+    parser.add_argument("--ssh-only",action="store_true",
+                        help="Autoriza reparo sem túnel 18081, apenas com SSH 8022 e PID validado por socket.")
     args=parser.parse_args()
     try:
         return apply(args)
