@@ -62,7 +62,7 @@ public:
         h=h*(100-clamp(closure,0,100))/100;
       }
       h=clamp(h,2,42);
-      int ex=(eye?75:17)+gx,ey=clamp(37+gy-h/2,17,62-h);
+      int ex=(eye?75:17)+gx,ey=clamp(40+gy-h/2,23,62-h);
       c.fillRoundRect(ex,ey,w,h,clamp(h/3,1,9),1);
       if(h>12){
         if(mood==3){ // Smiling eyes; lower lids rise in an arc.
@@ -73,7 +73,7 @@ public:
           c.fillCircle(px+7,py+3,1,1);
         }
       }
-      int bx=ex+3,by=10;
+      int bx=ex+3,by=18;
       if(mood==2||mood==5)by+=eye==0?3:-2;
       if(mood==7){
         c.fillTriangle(bx,by,bx+w-6,by+4,bx+w-6,by+1,1);
