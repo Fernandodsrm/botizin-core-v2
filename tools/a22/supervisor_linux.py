@@ -15,7 +15,9 @@ import urllib.request
 ROOT=Path("/root/botizin-mcp")
 PYTHON=ROOT/".venv/bin/python"
 SERVER=ROOT/"servidor.py"
-TUNNEL=Path("/root/botizin-tunnel/tunnel-client")
+# v0.0.20 passed isolated /readyz and remote MCP communication tests.
+# The original v0.0.19 binary remains untouched for rollback.
+TUNNEL=Path("/root/botizin-tunnel/isolated-v0.0.20/tunnel-client")
 PROFILE=Path("/root/.config/tunnel-client/botizin-a22.yaml")
 KEY=Path("/root/.botizin-control-plane-key")
 LEGACY_KEY=Path("/root/.botizin-tunnel-key")
@@ -133,6 +135,10 @@ def start_tunnel():
         return
     env=os.environ.copy()
     env["CONTROL_PLANE_API_KEY"]=key
+    env["MCP_STARTUP_WAIT_TIMEOUT"]="60s"
+    env["HEALTH_LISTEN_ADDR"]="127.0.0.1:18080"
+    # Do not use unverified MCP_OAUTH_DISCOVERY switches: OAuth support is required.
+    env.pop("MCP_OAUTH_DISCOVERY",None)
     with (TUNNEL.parent/"tunnel-boot.log").open("ab") as log:
         proc=subprocess.Popen([str(TUNNEL),"run","--profile","botizin-a22",
               "--health.listen-addr","127.0.0.1:18080"],
