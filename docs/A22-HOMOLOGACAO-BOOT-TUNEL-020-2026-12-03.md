@@ -75,3 +75,48 @@ Códigos: `tools/a22/migrar_boot_020.sh`; `tools/a22/supervisor_termux.py`; `too
 - **Infraestrutura A22:** permanecer homologada pelo reboot + `readyz=200` + consulta real às duas ESP32, sem misturar pendências de aplicativo ou periférico.
 
 Nenhum teste ou mudança adicional foi efetuado ao registrar estas observações.
+
+## Reteste de MacroDroid e OLED WROOM após ações do usuário — 03/12/2026
+
+**Contexto:** o usuário renovou a licença gratuita do MacroDroid assistindo dois anúncios (relatou seis dias concedidos), reativou o aplicativo e reconectou a alimentação USB da WROOM. Esta seção documenta apenas o que as ferramentas de consulta confirmaram, sem atribuir causa eletrônica definitiva.
+
+### MacroDroid — RECUPERADO
+
+Ferramenta MCP somente-leitura `consultar_macrodroid`:
+
+```text
+origin: BOTIZIN_MACRODROID
+endereco_local: 127.0.0.1
+porta: 8080
+servidor_http_acessivel: true
+identidade_macrodroid_confirmada: true
+diagnostico: resposta_de_diagnostico_confirmada
+```
+
+**Conclusão:** o servidor HTTP do MacroDroid voltou a responder e a identidade foi comprovada por diagnóstico específico. A associação com a expiração/reativação gratuita é consistente com o relato, mas não é prova independente de causalidade. **Não foi executada nenhuma macro de efeito** e o funcionamento de todas as automações individuais não foi homologado.
+
+### WROOM — OLED RECUPERADO, USB/COM ainda pendente
+
+Ferramenta MCP `consultar_status_wroom` retornou:
+
+```text
+BOTIZIN WROOM V0.0.40
+IP: 192.168.0.21
+RESET_REASON: POWERON (1)
+RUNNING_PARTITION: app0
+WIFI: OK
+OTA: READY
+OLED: READY_128x64_SDA21_SCL22
+FACE_FRAMES: 934
+FACE_MAX_GAP_MS: 81
+```
+
+**Conclusão:** após retirar e recolocar o cabo USB, WROOM reiniciou, voltou a atualizar o OLED e segue acessível na rede. Não reinstalar firmware em função desse incidente. O notebook ainda não identificou a porta serial esperada (provável COM6 segundo o usuário), situação **não verificável pela ponte MCP** e independente do OLED já recuperado. Próxima verificação: testar outro cabo USB com dados, observar enumeração no Gerenciador de Dispositivos/Arduino IDE, sem mexer em OTA ou partições.
+
+### Infraestrutura A22 — CONTINUA HOMOLOGADA
+
+Ferramenta `consultar_status_a22` respondeu com `mcp_porta_8765=true`, `tunel_readyz_http=200`, `ssh_porta_8022=true`, um processo MCP e um túnel reconhecidos, `saude=OK`, `alertas=[]`, mapa LAN atualizado e S3/WROOM online.
+
+A captura periódica de `diagnostico_supervisor` ainda mostrava `macrodroid_identidade_validada=false`, mas a consulta **específica e mais recente** `consultar_macrodroid` confirmou `true`; não confundir a amostra periódica com o teste direto de identidade.
+
+**Pendências atuais:** porta serial USB/COM da WROOM; validação das macros individuais, caso necessário; teste futuro de recuperação após queda prolongada de rede. Nenhum serviço foi reiniciado, nenhuma macro acionada, nenhum firmware alterado durante essas consultas.
