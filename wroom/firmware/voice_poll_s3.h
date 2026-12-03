@@ -12,8 +12,9 @@ static uint32_t voiceS3NextPollAt = 0;
 static uint32_t voiceS3HttpOK = 0;
 static uint32_t voiceS3HttpFail = 0;
 static uint32_t voiceS3LastMs = 0;
-static constexpr uint32_t voiceS3PollPeriodMs = 650;
+static constexpr uint32_t voiceS3PollPeriodMs = 850;
 static constexpr uint32_t voiceS3DiscoverPeriodMs = 5000;
+static constexpr uint32_t voiceS3RequestTimeoutMs = 800;
 static uint32_t voiceS3NextDiscoverAt = 0;
 static IPAddress voiceS3Address;
 static String voiceS3BootId;
@@ -143,10 +144,10 @@ static bool voiceParseS3Face(const String &json, const String &boot,
 static bool voiceGetS3Json(const IPAddress &ip, const char* path,
                             size_t maxBytes, String &body) {
   WiFiClient socket;
-  socket.setTimeout(200);
+  socket.setTimeout(voiceS3RequestTimeoutMs);
   HTTPClient http;
-  http.setConnectTimeout(220);
-  http.setTimeout(200);
+  http.setConnectTimeout(voiceS3RequestTimeoutMs);
+  http.setTimeout(voiceS3RequestTimeoutMs);
   const String url = "http://" + ip.toString() + path;
   if (!http.begin(socket,url)) return false;
   http.addHeader("Connection","close");
