@@ -11,6 +11,10 @@
 static uint32_t voiceS3NextPollAt = 0;
 static uint32_t voiceS3HttpOK = 0;
 static uint32_t voiceS3HttpFail = 0;
+static uint32_t voiceS3MdnsFail = 0;
+static uint32_t voiceS3HelloFail = 0;
+static uint32_t voiceS3StateHttpFail = 0;
+static uint32_t voiceS3StateJsonFail = 0;
 static uint32_t voiceS3LastMs = 0;
 static constexpr uint32_t voiceS3PollPeriodMs = 850;
 static constexpr uint32_t voiceS3DiscoverPeriodMs = 5000;
@@ -171,10 +175,10 @@ static bool voiceDiscoverS3(uint32_t now) {
   voiceS3NextDiscoverAt=now+voiceS3DiscoverPeriodMs;
   // MDNS.queryHost is a read-only hostname query; never accepts redirect URLs.
   IPAddress ip = MDNS.queryHost("botizin-s3");
-  if (!ip || ip==WiFi.localIP()) return false;
+  if (!ip || ip==WiFi.localIP()) { ++voiceS3MdnsFail; return false; }
   String json, device, boot;
   if (!voiceGetS3Json(ip,"/botizin/v1/hello",1024,json) ||
-      !voiceParseS3Hello(json,device,boot)) return false;
+      !voiceParseS3Hello(json,device,boot)) { ++voiceS3HelloFail; return false; }
   if (voiceS3DeviceId.length() && voiceS3DeviceId!=device) return false;
   voiceS3Address=ip;
   voiceS3DeviceId=device;
@@ -195,9 +199,10 @@ static void voicePollS3Status() {
   uint8_t mode=0;
   uint32_t seq=0;
   char caption[22]={0};
-  if (voiceGetS3Json(voiceS3Address,"/botizin/v1/face-state",384,json) &&
-      voiceParseS3Face(json,voiceS3BootId,voiceS3Sequence,
-                       voiceS3SequenceSeen,seq,mode,caption)) {
+  const bool httpOk=voiceGetS3Json(voiceS3Address,"/botizin/v1/face-state",384,json);
+  const bool jsonOk=httpOk && voiceParseS3Face(json,voiceS3BootId,voiceS3Sequence,
+                         voiceS3SequenceSeen,seq,mode,caption);
+  if(jsonOk) {
     voiceS3Sequence=seq;
     voiceS3SequenceSeen=true;
     voiceS3Failures=0;
@@ -208,6 +213,7 @@ static void voicePollS3Status() {
     voiceS3LastMs=millis();
   } else {
     ++voiceS3HttpFail;
+    if(!httpOk)++voiceS3StateHttpFail;else ++voiceS3StateJsonFail;
     if (++voiceS3Failures>=3) voiceDropS3Peer();
   }
 }
