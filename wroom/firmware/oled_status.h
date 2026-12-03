@@ -171,7 +171,20 @@ static void faceTask(void *){
         uint32_t now=millis();
         if(!oledPresent()){faceDisplayEnabled.store(false);}
         else{
-          face.draw(oled,now,voiceSync.mode(now));oled.display();
+          const uint8_t mode=voiceSync.mode(now);
+          face.draw(oled,now,mode);
+          // Yellow physical OLED band (y=0..15): status text only.
+          // The face renderer clears the framebuffer and stays at y>=16.
+          oled.setTextSize(1);
+          oled.setTextColor(SSD1306_WHITE);
+          oled.setTextWrap(false);
+          oled.setCursor(0,3);
+          const char *heading=mode==3?"BOTIZIN PRONTO":
+            mode==4?"CONECTANDO...":
+            mode==5?"OUVINDO...":
+            mode==6?"FALANDO...":"BOTIZIN";
+          oled.print(heading);
+          oled.display();
           if(!oledPresent())faceDisplayEnabled.store(false);
           else{
             faceFrames.fetch_add(1);
