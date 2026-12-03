@@ -183,7 +183,9 @@ static void faceTask(void *){
             mode==4?"CONECTANDO...":
             mode==5?"OUVINDO...":
             mode==6?"FALANDO...":"BOTIZIN";
-          oled.print(heading);
+          char caption[22]={0};
+          voiceGetCaption(caption,now);
+          oled.print(caption[0] ? caption : heading);
           oled.display();
           if(!oledPresent())faceDisplayEnabled.store(false);
           else{
