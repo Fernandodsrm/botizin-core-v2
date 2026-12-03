@@ -9,6 +9,32 @@ mod=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 class Tests(TestCase):
+    def test_confirm_primary_owner_using_proc_socket_inode(self):
+        args=["./tunnel-client","run","--profile","botizin-a22"]
+        with mock.patch.object(mod,"port_owner_pids",return_value={17}), \
+             mock.patch.object(mod,"snapshot",
+                               return_value=[(17,args,"/root/botizin-tunnel")]), \
+             mock.patch.object(mod.Path,"read_bytes",
+                               return_value=b"HEALTH_LISTEN_ADDR=127.0.0.1:18080\0"):
+            self.assertEqual(mod.primary_owner_verified(),17)
+
+    def test_never_guess_owner_when_ambiguous_or_not_a_tunnel(self):
+        with mock.patch.object(mod,"port_owner_pids",return_value={17,18}):
+            self.assertIsNone(mod.primary_owner_verified())
+        with mock.patch.object(mod,"port_owner_pids",return_value={17}), \
+             mock.patch.object(mod,"snapshot",
+                               return_value=[(17,["python3","servidor.py"],"/root")]):
+            self.assertIsNone(mod.primary_owner_verified())
+
+    def test_reject_wrong_tunnel_port_even_if_process_is_verified(self):
+        args=["./tunnel-client","run","--profile","botizin-a22"]
+        with mock.patch.object(mod,"port_owner_pids",return_value={17}), \
+             mock.patch.object(mod,"snapshot",
+                               return_value=[(17,args,"/root/botizin-tunnel")]), \
+             mock.patch.object(mod.Path,"read_bytes",
+                               return_value=b"HEALTH_LISTEN_ADDR=127.0.0.1:18081\0"):
+            self.assertIsNone(mod.primary_owner_verified())
+
     def test_legacy_shells_strict(self):
         self.assertEqual(mod.command_kind(1,["/bin/bash","-lc",
             "while true; do cd /root/botizin-tunnel; ./tunnel-client run --profile botizin-a22; sleep 15; done"],"/"),"legacy_tunnel_loop")
