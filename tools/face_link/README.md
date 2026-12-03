@@ -4,6 +4,14 @@ Este diretório contém **implementação de referência executável no A22/Wind
 
 O objetivo é impedir regressões quando o firmware S3 mudar `0.0.50 → 0.0.51`, mas continuar usando `face-link major=1`.
 
+No A22 ou Windows (quando o firmware S3 implementar as rotas Face-Link), execute o **diagnóstico somente leitura**:
+
+```bash
+python tools/face_link/preflight.py --host botizin-s3.local
+```
+
+Retorna JSON com estado, versão, compatibilidade e sem texto de conversa. Um código de saída diferente de zero significa indisponibilidade ou incompatibilidade — não reinicia e não grava nada.
+
 Execute testes no Python 3.11+:
 
 ```bash
