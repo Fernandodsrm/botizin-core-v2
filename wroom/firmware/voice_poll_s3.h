@@ -1,70 +1,163 @@
 #pragma once
-// LAB-only WROOM <= S3 XiaoZhi state reader, no A22 or browser proxy.
-// This is presentation data only. Never writes NVS, OTA, GPIO or secrets.
+// BOTIZIN WROOM <= S3 Face-Link v1 prototype (read-only, no direct Bluetooth).
+// S3 discovery by mDNS, never a hardcoded IP. All network failures fall back
+// to the WROOM's autonomous face. Experimental: requires S3 /botizin/v1/*.
 #include <WiFi.h>
+#include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <cJSON.h>
 #include "voice_sync_state.h"
 
-static uint32_t voiceS3NextPollAt=0;
-static uint32_t voiceS3HttpOK=0;
-static uint32_t voiceS3HttpFail=0;
-static uint32_t voiceS3LastMs=0;
-static constexpr uint32_t voiceS3PollPeriodMs=650;
-static constexpr char voiceS3StatusUrl[]="http://192.168.0.24/status";
+static uint32_t voiceS3NextPollAt = 0;
+static uint32_t voiceS3HttpOK = 0;
+static uint32_t voiceS3HttpFail = 0;
+static uint32_t voiceS3LastMs = 0;
+static constexpr uint32_t voiceS3PollPeriodMs = 650;
+static constexpr uint32_t voiceS3DiscoverPeriodMs = 5000;
+static uint32_t voiceS3NextDiscoverAt = 0;
+static IPAddress voiceS3Address;
+static String voiceS3BootId;
+static String voiceS3DeviceId;
+static uint32_t voiceS3Sequence = 0;
+static bool voiceS3SequenceSeen = false;
+static uint8_t voiceS3Failures = 0;
 
-static bool voiceParseS3Status(const char*json, uint8_t &mode) {
-  if(!json) return false;
-  cJSON *root=cJSON_Parse(json);
-  if(!root) return false;
-  cJSON *origin=cJSON_GetObjectItemCaseSensitive(root,"origin");
-  cJSON *state=cJSON_GetObjectItemCaseSensitive(root,"state");
-  cJSON *connected=cJSON_GetObjectItemCaseSensitive(root,"web_audio_connected");
-  bool ok=cJSON_IsString(origin) && strcmp(origin->valuestring,"XIAOZHI_REAL")==0 &&
-          cJSON_IsNumber(state) && state->valuedouble>=3 && state->valuedouble<=9 &&
-          (state->valueint==3 || state->valueint==4 || state->valueint==5 ||
-           state->valueint==6 || state->valueint==9) && cJSON_IsBool(connected);
-  if(ok) {
-    // No active browser mic/speaker: let WROOM return to its normal autonomous face.
-    mode=cJSON_IsTrue(connected)?(state->valueint==9?4:(uint8_t)state->valueint):0;
+static bool voiceFieldText(cJSON *obj, const char *name, const char *expected) {
+  cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, name);
+  return cJSON_IsString(v) && v->valuestring && strcmp(v->valuestring, expected) == 0;
+}
+static bool voiceValidProtocol(cJSON *obj) {
+  cJSON *p = cJSON_GetObjectItemCaseSensitive(obj, "protocol");
+  cJSON *major = cJSON_GetObjectItemCaseSensitive(p, "major");
+  cJSON *minor = cJSON_GetObjectItemCaseSensitive(p, "minor");
+  return cJSON_IsObject(p) && cJSON_IsNumber(major) && major->valuedouble == 1 &&
+         cJSON_IsNumber(minor) && minor->valuedouble >= 0 && minor->valuedouble <= 255;
+}
+static bool voiceParseS3Hello(const String &json, String &device, String &boot) {
+  cJSON *root = cJSON_ParseWithLength(json.c_str(), json.length());
+  if (!root) return false;
+  cJSON *id = cJSON_GetObjectItemCaseSensitive(root, "device_id");
+  cJSON *bid = cJSON_GetObjectItemCaseSensitive(root, "boot_id");
+  cJSON *protocol = cJSON_GetObjectItemCaseSensitive(root, "protocol");
+  cJSON *caps = cJSON_GetObjectItemCaseSensitive(root, "capabilities");
+  bool capFound = false;
+  if (cJSON_IsArray(caps)) {
+    cJSON *entry = nullptr;
+    cJSON_ArrayForEach(entry, caps) {
+      if (cJSON_IsString(entry) && entry->valuestring &&
+          strcmp(entry->valuestring, "face-state-v1") == 0) capFound = true;
+    }
+  }
+  const bool ok = voiceFieldText(root,"product","botizin") &&
+      voiceFieldText(root,"device_type","s3") &&
+      voiceFieldText(protocol,"name","face-link") && voiceValidProtocol(root) &&
+      cJSON_IsString(id) && id->valuestring && strlen(id->valuestring)>0 &&
+      strlen(id->valuestring)<=64 && cJSON_IsString(bid) && bid->valuestring &&
+      strlen(bid->valuestring)>0 && strlen(bid->valuestring)<=64 && capFound;
+  if (ok) { device=id->valuestring; boot=bid->valuestring; }
+  cJSON_Delete(root);
+  return ok;
+}
+static bool voiceParseS3Face(const String &json, const String &boot,
+                             uint32_t oldSeq, bool hadSeq,
+                             uint32_t &seq, uint8_t &mode) {
+  cJSON *root = cJSON_ParseWithLength(json.c_str(),json.length());
+  if (!root) return false;
+  cJSON *state = cJSON_GetObjectItemCaseSensitive(root,"state");
+  cJSON *connected = cJSON_GetObjectItemCaseSensitive(root,"session_active");
+  cJSON *sequence = cJSON_GetObjectItemCaseSensitive(root,"seq");
+  cJSON *ttl = cJSON_GetObjectItemCaseSensitive(root,"ttl_ms");
+  cJSON *schema = cJSON_GetObjectItemCaseSensitive(root,"schema");
+  cJSON *bootField = cJSON_GetObjectItemCaseSensitive(root,"boot_id");
+  const bool sequenceOk = cJSON_IsNumber(sequence) && sequence->valuedouble>=0 &&
+      sequence->valuedouble<=4294967295.0 &&
+      sequence->valuedouble==(double)(uint32_t)sequence->valuedouble;
+  bool ok = cJSON_IsObject(root) && voiceFieldText(root,"origin","XIAOZHI_REAL") &&
+      voiceValidProtocol(root) && cJSON_IsNumber(schema) && schema->valuedouble==1 &&
+      cJSON_IsString(bootField) && bootField->valuestring &&
+      boot.equals(bootField->valuestring) && cJSON_IsBool(connected) &&
+      cJSON_IsString(state) && state->valuestring && sequenceOk &&
+      cJSON_IsNumber(ttl) && ttl->valuedouble>=500 && ttl->valuedouble<=4000;
+  if (ok) {
+    seq=(uint32_t)sequence->valuedouble;
+    uint32_t diff=seq-oldSeq;
+    if (hadSeq && (diff==0 || diff>=0x80000000u)) ok=false;
+    if (strcmp(state->valuestring,"idle")==0) mode=3;
+    else if(strcmp(state->valuestring,"connecting")==0) mode=4;
+    else if(strcmp(state->valuestring,"listening")==0) mode=5;
+    else if(strcmp(state->valuestring,"speaking")==0) mode=6;
+    else if(strcmp(state->valuestring,"disconnected")==0 ||
+            strcmp(state->valuestring,"error")==0) mode=0;
+    else ok=false;
+    if (!cJSON_IsTrue(connected)) mode=0;
   }
   cJSON_Delete(root);
   return ok;
 }
-
-static void voicePollS3Status() {
-  const uint32_t now=millis();
-  if((int32_t)(now-voiceS3NextPollAt)<0)return;
-  voiceS3NextPollAt=now+voiceS3PollPeriodMs;
-  if(WiFi.status()!=WL_CONNECTED)return;  // WROOM face uses TTL fallback
+static bool voiceGetS3Json(const IPAddress &ip, const char* path,
+                            size_t maxBytes, String &body) {
   WiFiClient socket;
   socket.setTimeout(200);
   HTTPClient http;
   http.setConnectTimeout(220);
   http.setTimeout(200);
-  if(!http.begin(socket,voiceS3StatusUrl)) {
-    ++voiceS3HttpFail;
-    return;
-  }
-  // GET only; no headers/tokens or data leaving the home LAN.
+  const String url = "http://" + ip.toString() + path;
+  if (!http.begin(socket,url)) return false;
   http.addHeader("Connection","close");
-  const int status=http.GET();
-  if(status==200) {
-    // S3 /status returns <640 bytes. Bound parsing and reject unrelated JSON.
-    const int n=http.getSize();
-    if(n>1200) {
-      ++voiceS3HttpFail;
-    } else {
-      String response=http.getString();
-      uint8_t mode=0;
-      if(response.length()<=1200 && voiceParseS3Status(response.c_str(),mode)) {
-        if(mode)voiceSync.receive(mode,millis());
-        // If mode is 0 (no web audio), stop feeding voiceSync; after 4s,
-        // the ordinary autonomous face resumes.
-        ++voiceS3HttpOK;
-        voiceS3LastMs=millis();
-      } else ++voiceS3HttpFail;
-    }
-  } else ++voiceS3HttpFail;
+  const int code=http.GET();
+  const int len=http.getSize();
+  bool ok=code==200 && len>0 && len<=(int)maxBytes;
+  if (ok) { body=http.getString(); ok=body.length()>=1 && body.length()<=maxBytes; }
   http.end();
+  return ok;
+}
+static void voiceDropS3Peer() {
+  voiceS3Address = IPAddress();
+  voiceS3BootId = "";
+  voiceS3DeviceId = "";
+  voiceS3SequenceSeen = false;
+  voiceS3Failures = 0;
+}
+static bool voiceDiscoverS3(uint32_t now) {
+  if ((int32_t)(now-voiceS3NextDiscoverAt)<0) return false;
+  voiceS3NextDiscoverAt=now+voiceS3DiscoverPeriodMs;
+  // MDNS.queryHost is a read-only hostname query; never accepts redirect URLs.
+  IPAddress ip = MDNS.queryHost("botizin-s3");
+  if (!ip || ip==WiFi.localIP()) return false;
+  String json, device, boot;
+  if (!voiceGetS3Json(ip,"/botizin/v1/hello",1024,json) ||
+      !voiceParseS3Hello(json,device,boot)) return false;
+  if (voiceS3DeviceId.length() && voiceS3DeviceId!=device) return false;
+  voiceS3Address=ip;
+  voiceS3DeviceId=device;
+  voiceS3BootId=boot;
+  voiceS3SequenceSeen=false;
+  voiceS3Failures=0;
+  return true;
+}
+static void voicePollS3Status() {
+  const uint32_t now=millis();
+  if ((int32_t)(now-voiceS3NextPollAt)<0) return;
+  voiceS3NextPollAt=now+voiceS3PollPeriodMs;
+  if(WiFi.status()!=WL_CONNECTED) {
+    voiceDropS3Peer();return;
+  }
+  if (!voiceS3Address && !voiceDiscoverS3(now)) return;
+  String json;
+  uint8_t mode=0;
+  uint32_t seq=0;
+  if (voiceGetS3Json(voiceS3Address,"/botizin/v1/face-state",384,json) &&
+      voiceParseS3Face(json,voiceS3BootId,voiceS3Sequence,
+                       voiceS3SequenceSeen,seq,mode)) {
+    voiceS3Sequence=seq;
+    voiceS3SequenceSeen=true;
+    voiceS3Failures=0;
+    if(mode) voiceSync.receive(mode,millis());
+    // No session: do not refresh voice overlay; original face returns by TTL.
+    ++voiceS3HttpOK;
+    voiceS3LastMs=millis();
+  } else {
+    ++voiceS3HttpFail;
+    if (++voiceS3Failures>=3) voiceDropS3Peer();
+  }
 }
