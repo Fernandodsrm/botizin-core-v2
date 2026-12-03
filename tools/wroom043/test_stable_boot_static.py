@@ -22,6 +22,8 @@ assert '192.168.0.24' not in p and 'MDNS.queryHost("botizin-s3")' in p
 assert '/botizin/v1/hello' in p and '/botizin/v1/face-state' in p
 assert 'XIAOZHI_REAL' in p and 'voiceValidProtocol(root)' in p
 assert 'voiceDropS3Peer()' in p and 'voiceS3SequenceSeen' in p
-assert 'http.setConnectTimeout(220)' in p and 'http.setTimeout(200)' in p
+assert 'voiceS3RequestTimeoutMs = 800' in p
+assert 'http.setConnectTimeout(voiceS3RequestTimeoutMs)' in p and 'http.setTimeout(voiceS3RequestTimeoutMs)' in p
+assert 'voiceS3MdnsFail' in p and 'voiceS3HelloFail' in p
 assert 'voiceSync.receive(mode,millis())' in p
 print('BOTIZIN_WROOM043_STABLE_GUARDS_OK')
