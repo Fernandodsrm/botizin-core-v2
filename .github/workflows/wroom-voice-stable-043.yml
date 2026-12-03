@@ -2,7 +2,7 @@ name: WROOM OLED S3 Voice Sync LAB 0.0.43 — compile only
 
 on:
   push:
-    branches: [wroom/voice-face-stable-043]
+    branches: [wroom/voice-face-stable-043, feature/wroom-face-link-v1-20261203]
     paths:
       - 'wroom/**'
       - 'ci/build_wroom.py'
