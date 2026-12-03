@@ -21,6 +21,30 @@ static String voiceS3DeviceId;
 static uint32_t voiceS3Sequence = 0;
 static bool voiceS3SequenceSeen = false;
 static uint8_t voiceS3Failures = 0;
+// Shared short OLED text: never save transcript in flash or NVS.
+static portMUX_TYPE voiceCaptionMux=portMUX_INITIALIZER_UNLOCKED;
+static char voiceCaption[22]={0};
+static uint32_t voiceCaptionAt=0;
+static void voiceSetCaption(const char *source,uint32_t now){
+  char local[22]={0};
+  if(source) {
+    size_t n=0;
+    for(const unsigned char *p=(const unsigned char*)source;*p && n<20;++p){
+      if(*p>=32 && *p<=126 && *p!='"' && *p!='\\')local[n++]=char(*p);
+    }
+  }
+  portENTER_CRITICAL(&voiceCaptionMux);
+  memcpy(voiceCaption,local,sizeof(local));
+  voiceCaptionAt=local[0]?now:0;
+  portEXIT_CRITICAL(&voiceCaptionMux);
+}
+static void voiceGetCaption(char out[22],uint32_t now){
+  portENTER_CRITICAL(&voiceCaptionMux);
+  if(voiceCaptionAt && (uint32_t)(now-voiceCaptionAt)<=4000)
+    memcpy(out,voiceCaption,22);
+  else out[0]=0;
+  portEXIT_CRITICAL(&voiceCaptionMux);
+}
 
 static bool voiceFieldText(cJSON *obj, const char *name, const char *expected) {
   cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, name);
@@ -60,7 +84,7 @@ static bool voiceParseS3Hello(const String &json, String &device, String &boot) 
 }
 static bool voiceParseS3Face(const String &json, const String &boot,
                              uint32_t oldSeq, bool hadSeq,
-                             uint32_t &seq, uint8_t &mode) {
+                             uint32_t &seq, uint8_t &mode, char caption[22]) {
   cJSON *root = cJSON_ParseWithLength(json.c_str(),json.length());
   if (!root) return false;
   cJSON *state = cJSON_GetObjectItemCaseSensitive(root,"state");
@@ -68,6 +92,7 @@ static bool voiceParseS3Face(const String &json, const String &boot,
   cJSON *sequence = cJSON_GetObjectItemCaseSensitive(root,"seq");
   cJSON *ttl = cJSON_GetObjectItemCaseSensitive(root,"ttl_ms");
   cJSON *schema = cJSON_GetObjectItemCaseSensitive(root,"schema");
+  cJSON *text = cJSON_GetObjectItemCaseSensitive(root,"text");
   cJSON *bootField = cJSON_GetObjectItemCaseSensitive(root,"boot_id");
   const bool sequenceOk = cJSON_IsNumber(sequence) && sequence->valuedouble>=0 &&
       sequence->valuedouble<=4294967295.0 &&
@@ -90,6 +115,27 @@ static bool voiceParseS3Face(const String &json, const String &boot,
             strcmp(state->valuestring,"error")==0) mode=0;
     else ok=false;
     if (!cJSON_IsTrue(connected)) mode=0;
+    caption[0]=0;
+    if(cJSON_IsObject(text)){
+      cJSON *value=cJSON_GetObjectItemCaseSensitive(text,"value");
+      cJSON *kind=cJSON_GetObjectItemCaseSensitive(text,"kind");
+      if(cJSON_IsString(value) && value->valuestring &&
+         cJSON_IsString(kind) && kind->valuestring &&
+         (strcmp(kind->valuestring,"status")==0 ||
+          strcmp(kind->valuestring,"user")==0 ||
+          strcmp(kind->valuestring,"assistant")==0)){
+        size_t len=strlen(value->valuestring);
+        if(len<=48){
+          size_t n=0;
+          for(const unsigned char *p=(const unsigned char*)value->valuestring;
+              *p && n<20;++p){
+            if(*p>=32 && *p<=126 && *p!='"' && *p!='\\')
+              caption[n++]=char(*p);
+          }
+          caption[n]=0;
+        }
+      }
+    }
   }
   cJSON_Delete(root);
   return ok;
@@ -117,6 +163,7 @@ static void voiceDropS3Peer() {
   voiceS3DeviceId = "";
   voiceS3SequenceSeen = false;
   voiceS3Failures = 0;
+  voiceSetCaption(nullptr,millis());
 }
 static bool voiceDiscoverS3(uint32_t now) {
   if ((int32_t)(now-voiceS3NextDiscoverAt)<0) return false;
@@ -146,13 +193,15 @@ static void voicePollS3Status() {
   String json;
   uint8_t mode=0;
   uint32_t seq=0;
+  char caption[22]={0};
   if (voiceGetS3Json(voiceS3Address,"/botizin/v1/face-state",384,json) &&
       voiceParseS3Face(json,voiceS3BootId,voiceS3Sequence,
-                       voiceS3SequenceSeen,seq,mode)) {
+                       voiceS3SequenceSeen,seq,mode,caption)) {
     voiceS3Sequence=seq;
     voiceS3SequenceSeen=true;
     voiceS3Failures=0;
     if(mode) voiceSync.receive(mode,millis());
+    voiceSetCaption(mode?caption:nullptr,millis());
     // No session: do not refresh voice overlay; original face returns by TTL.
     ++voiceS3HttpOK;
     voiceS3LastMs=millis();
