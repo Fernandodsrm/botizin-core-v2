@@ -120,3 +120,23 @@ Ferramenta `consultar_status_a22` respondeu com `mcp_porta_8765=true`, `tunel_re
 A captura periódica de `diagnostico_supervisor` ainda mostrava `macrodroid_identidade_validada=false`, mas a consulta **específica e mais recente** `consultar_macrodroid` confirmou `true`; não confundir a amostra periódica com o teste direto de identidade.
 
 **Pendências atuais:** porta serial USB/COM da WROOM; validação das macros individuais, caso necessário; teste futuro de recuperação após queda prolongada de rede. Nenhum serviço foi reiniciado, nenhuma macro acionada, nenhum firmware alterado durante essas consultas.
+
+## Fechamento operacional da etapa — MacroDroid, OLED e USB WROOM (03/12/2026)
+
+**Status geral: CONCLUÍDA — recuperação operacional da bancada.**
+
+Confirmações após retomada dos serviços e reinício do A22:
+
+| Componente | Resultado | Evidência |
+|---|---|---|
+| A22 e automação de boot | **APROVADO** | Termux:Boot iniciou watchdog e supervisor automaticamente; MCP 8765 ativo, túnel 18080 `readyz=200`, processos reconhecidos 1 MCP / 1 túnel, `alertas=[]` |
+| MacroDroid (HTTP) | **APROVADO** | `consultar_macrodroid`: `servidor_http_acessivel=true`, `identidade_macrodroid_confirmada=true`, porta 8080 |
+| MacroDroid licença gratuita | **ATIVA segundo tela do usuário** | Captura do A22 mostra **9 dias restantes**, com opção de anúncios de +3 dias cada; não presumir renovação automática |
+| WROOM OLED / olhos | **APROVADO** | Foto mostra olhos ativos e botões físicos; `consultar_status_wroom`: `OLED: READY_128x64_SDA21_SCL22`, `FACE_FRAMES: 1219`, `WIFI: OK`, `OTA: READY` |
+| WROOM USB serial | **DETECTADA; identidade não confirmada** | Arduino IDE 2.3.11 lista `COM6 — Unknown`; `COM4 — Unconfirmed board`. A enumeração confirma dispositivo serial USB na COM6, mas não prova sozinha que é a WROOM (confirmar por desconectar/reconectar ou pelo ID USB, sem gravar firmware). |
+
+**Atenção à alimentação:** no último `/status` da WROOM o `RESET_REASON` atual foi `BROWNOUT (9)`. A placa seguiu operando e renderizando olhos; se a tela travar novamente, checar fonte/cabo/USB e conexões, não reinstalar firmware automaticamente.
+
+**Limites:** o diagnóstico específico confirmou a identidade MacroDroid mesmo que o snapshot periódico anterior ainda tivesse `macrodroid_identidade_validada=false`; um teste de acionamento de macro individual não foi efetuado. Ainda não foi homologada a resiliência a queda prolongada da internet sem reboot, nem a identidade USB exata da COM6. Esses itens são acompanhamentos separados e não impedem o fechamento da etapa **A22 + ponte + periféricos operacionais**.
+
+**Decisão:** não modificar firmware, OTA, ponte, watchdog ou supervisor. Retomar o plano do BOTIZIN 2.0 a partir do ambiente estabilizado.
