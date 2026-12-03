@@ -33,7 +33,7 @@ class PreflightTests(unittest.TestCase):
         result = probe("botizin-s3.local", discovery=discovery,
                        reader=lambda url, limit: b"404")
         self.assertFalse(result["ok"])
-        self.assertEqual(result["error"], "invalid_json")
+        self.assertEqual(result["error"], "expected_object")
 
 
 if __name__ == "__main__":
