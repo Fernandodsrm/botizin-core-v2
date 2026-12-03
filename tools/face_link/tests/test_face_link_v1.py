@@ -53,7 +53,7 @@ class ContractTests(unittest.TestCase):
 
     def test_face_text_limits_and_privacy(self):
         with self.assertRaisesRegex(ContractError, "unsafe_text"):
-            parse_face(enc(dict(FACE, text={"kind": "user", "value": "👁️" * 30})), self.hello)
+            parse_face(enc(dict(FACE, text={"kind": "user", "value": "👁️" * 12})), self.hello)
         with self.assertRaisesRegex(ContractError, "private_text_without_session"):
             parse_face(enc(dict(FACE, session_active=False, text={"kind": "user", "value": "oi"})), self.hello)
 
