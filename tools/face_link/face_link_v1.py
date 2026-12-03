@@ -11,7 +11,7 @@ import json
 import socket
 from typing import Any, Mapping
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPHandler, build_opener, Request
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener, Request
 
 PRODUCT = "botizin"
 PROTOCOL = "face-link"
@@ -148,7 +148,7 @@ class FrameTracker:
 
 def _read_json(url: str, limit: int, *, timeout: float = 1.5) -> bytes:
     # No redirects: prevent discovery URL from moving outside the LAN.
-    class NoRedirect(HTTPHandler):
+    class NoRedirect(HTTPRedirectHandler):
         def http_error_302(self, req, fp, code, msg, headers):
             raise ContractError("redirect_forbidden")
         http_error_301 = http_error_302
@@ -156,7 +156,7 @@ def _read_json(url: str, limit: int, *, timeout: float = 1.5) -> bytes:
         http_error_307 = http_error_302
         http_error_308 = http_error_302
 
-    opener = build_opener(NoRedirect())
+    opener = build_opener(ProxyHandler({}), NoRedirect())
     with opener.open(Request(url, method="GET", headers={"Accept": "application/json"}), timeout=timeout) as reply:
         if reply.status != 200:
             raise ContractError("http_not_ok")
