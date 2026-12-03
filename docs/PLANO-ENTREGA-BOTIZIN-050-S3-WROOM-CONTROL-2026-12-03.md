@@ -88,3 +88,13 @@ Entregar uma S3 com **CORE/painel preservado na APP0**, aplicação de voz XiaoZ
 - WROOM piloto: `botizin-core-v2`, branch `wroom/voice-face-stable-043`, `voice_poll_s3.h`, `voice_sync_state.h`, `tools/wroom043/README.md`, `instalar-botizin-043.ps1`.
 - MacroDroid MCP: `botizin-core-v2/tools/a22_command_center/instalar_macrodroid_http_v1.py` e `docs/BOTIZIN-CONTROL-01-plano-execucao-segura.md`.
 - A22 estabilizado: `docs/A22-HOMOLOGACAO-BOOT-TUNEL-020-2026-12-03.md`.
+
+## Gate obrigatório acrescentado em 03/12/2026 — compatibilidade e atualização da dupla
+
+O proprietário exigiu estabilidade de longo prazo ao atualizar firmware da S3 ou da WROOM: **descoberta LAN sem IP fixo, API/protocolo entre placas versionado independente da versão do firmware e pacote de atualização coordenado**. Este requisito é **bloqueante antes de instalar a candidata 0.0.50/olhos**.
+
+Documento normativo detalhado: [CONTRATO-S3-WROOM-COMPATIBILIDADE-ATUALIZACAO-2026-12-03.md](./CONTRATO-S3-WROOM-COMPATIBILIDADE-ATUALIZACAO-2026-12-03.md).
+
+**Novo critério de aceite de F0/F1/F2:** `face-link v1` com `/botizin/v1/hello` e `/botizin/v1/face-state` (rotas ainda propostas, não implementadas), descoberta dinâmica e identidade validada; WROOM ignora campos extras compatíveis e retorna aos olhos autônomos quando incompatível/desconectada. O mesmo firmware da WROOM deve continuar funcional quando S3 evoluir 0.0.50→0.0.51 mantendo contrato v1, sem troca manual de IP.
+
+**F3/F4 futuro:** interface `Verificar compatibilidade` primeiro, leitura apenas; `Atualizar conjunto` só após executor autorizado no A22, manifesto imutável/autenticado com SHA por placa, pré-verificações, APP0 CORE intactas, preparação, testes e rollback compensatório. Não afirmar "atualização atômica" de duas ESP32. Sem atualização automática não aprovada.
