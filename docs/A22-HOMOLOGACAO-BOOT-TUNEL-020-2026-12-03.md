@@ -49,3 +49,29 @@ Foi feita consulta **real** por `mcp__BOTIZIN_S3_PRIVADO__consultar_status_a22` 
 **Não realizar novos scripts concorrentes.** A cadeia homologada é Android/Termux:Boot → watchdog-host.py → botizin-supervisor.py → MCP e tunnel-client 0.0.20. Priorizar monitoramento de continuidade e teste de perda/retorno de rede antes de declarar recuperação geral definitiva.
 
 Códigos: `tools/a22/migrar_boot_020.sh`; `tools/a22/supervisor_termux.py`; `tools/a22/supervisor_linux.py` na branch `fix/a22-reconexao-supervisor-20261202`. Este registro não implica que o PR #4 tenha sido mesclado à main.
+
+## Pendências de bancada e retornos do usuário (03/12/2026)
+
+**A situação do A22 foi homologada independentemente das pendências abaixo.** Não alterar boot, watchdog, supervisor, MCP ou túnel por causa delas.
+
+### MacroDroid — aguarda reativação da licença gratuita
+
+- Observação do diagnóstico anterior: a porta HTTP **8080** do MacroDroid não estava respondendo. Não é uma falha comprovada do túnel ou do A22.
+- Informação do usuário: a modalidade gratuita de seu MacroDroid exige assistir a um anúncio para renovar o uso por cerca de **3 dias**; quando a renovação expira, recursos/macros podem deixar de funcionar. **Hipótese operacional informada pelo usuário**, não verificada como causa única do HTTP 8080 indisponível.
+- Usuário está reativando o aplicativo e avisará quando terminar.
+- **Próxima ação somente após aviso:** chamar `consultar_macrodroid` pela ponte, comparar acesso à porta 8080 e validação da identidade do serviço. Se responder, registrar recuperação; se não, diagnosticar especificamente o gatilho HTTP/macro, sem alterar a infraestrutura do A22.
+
+### WROOM — OLED travado e placa não identificada no USB
+
+- Evidência remota: WROOM **CORE 0.0.40** respondeu via Wi-Fi em `192.168.0.21`; seu status reportou `OLED: PAUSED_I2C_ERROR`. Portanto, **Wi-Fi/firmware acessíveis não comprovam OLED funcionando**.
+- Relato do usuário: WROOM ligada por USB ao notebook, aparentemente travada; Arduino IDE mostra **S3 na COM4**, mas **não mostra a porta USB da WROOM**. Ainda não foi possível distinguir problema de cabo (somente carga/defeito), driver/USB, conector/porta ou travamento da placa. A ausência da porta COM é diferente do erro I2C do OLED; não assumir causa única.
+- Usuário fará uma reinicialização da WROOM e avisará o resultado.
+- **Próxima ação somente após aviso:** consultar `consultar_status_wroom` e `OLED`; confirmar com o usuário se surgiu uma porta COM no notebook. Se a placa ainda responder por Wi-Fi com OLED I2C em erro, tratar o OLED separadamente; não reinstalar firmware por causa da porta COM ausente.
+
+### Critério de fechamento de cada pendência
+
+- **MacroDroid:** `consultar_macrodroid` verifica resposta HTTP e identidade correta após reativação do app.
+- **WROOM/OLED:** OLED volta a atualizar e status deixa de reportar `PAUSED_I2C_ERROR`; enumerar USB/COM é um segundo resultado independente a conferir.
+- **Infraestrutura A22:** permanecer homologada pelo reboot + `readyz=200` + consulta real às duas ESP32, sem misturar pendências de aplicativo ou periférico.
+
+Nenhum teste ou mudança adicional foi efetuado ao registrar estas observações.
