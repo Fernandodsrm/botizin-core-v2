@@ -180,6 +180,10 @@ String snapshot() {
   s += "VOICE_SYNC_EVENTS: " + String(voiceSync.accepted.load()) + "\n";
   s += "VOICE_S3_POLL_OK: " + String(voiceS3HttpOK) + "\n";
   s += "VOICE_S3_POLL_FAIL: " + String(voiceS3HttpFail) + "\n";
+  s += "VOICE_S3_MDNS_FAIL: " + String(voiceS3MdnsFail) + "\n";
+  s += "VOICE_S3_HELLO_FAIL: " + String(voiceS3HelloFail) + "\n";
+  s += "VOICE_S3_STATE_HTTP_FAIL: " + String(voiceS3StateHttpFail) + "\n";
+  s += "VOICE_S3_STATE_JSON_FAIL: " + String(voiceS3StateJsonFail) + "\n";
   s += "VOICE_S3_AGE_MS: " + String(voiceS3LastMs?uint32_t(millis()-voiceS3LastMs):0) + "\n";
   s += "VOICE_LAB_RETURN_BASE_ARMED: " + String(voiceLabNextBootBaseArmed?"YES":"NO") + "\n";
   s += "VOICE_STABLE_BOOT: " + String(voiceStableBootConfirmed?"CONFIRMED_APP1":voiceStablePilot?"WAIT_HEALTH_APP0_ARMED":"NOT_APP1") + "\n";
