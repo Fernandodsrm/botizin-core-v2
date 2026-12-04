@@ -19,9 +19,17 @@ jobs:
           set -euo pipefail
           python3 -m py_compile tools/a22/supervisor_linux.py tools/a22/supervisor_termux.py tools/a22/mapear_rede.py tools/a22/install_wroom_led_mcp.py
           bash -n tools/a22/instalar_autorecuperacao.sh
+          bash -n tools/a22/migrar_boot_020.sh
           bash -n tools/a22/atualizar_supervisor_v2.sh
           bash -n tools/a22/ativar_led_no_chatgpt.sh
           python3 -m py_compile tools/a22/diagnostico_supervisor.py tools/a22/instalar_diagnostico_mcp.py
           bash -n tools/a22/instalar_supervisor_diagnostico_v21.sh
+          python3 -m py_compile tools/a22/recuperar_remoto_a22.py tools/a22/test_recuperar_remoto_a22.py
           python3 tools/a22/test_supervisors.py
           python3 tools/a22/test_diagnostico_supervisor.py
+          python3 tools/a22/test_recuperar_remoto_a22.py
+          python3 -m py_compile tools/a22/testar_tunel_oauth_v020.py tools/a22/test_tunel_oauth_v020.py
+          python3 tools/a22/test_tunel_oauth_v020.py
+          python3 -m py_compile tools/a22/diagnosticar_tunel_020.py tools/a22/test_diagnosticar_tunel_020.py
+          python3 -m py_compile tools/a22/tunel020_primeiro_plano.py
+          python3 tools/a22/test_diagnosticar_tunel_020.py

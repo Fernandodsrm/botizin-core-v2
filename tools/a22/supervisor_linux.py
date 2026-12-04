@@ -15,9 +15,12 @@ import urllib.request
 ROOT=Path("/root/botizin-mcp")
 PYTHON=ROOT/".venv/bin/python"
 SERVER=ROOT/"servidor.py"
-TUNNEL=Path("/root/botizin-tunnel/tunnel-client")
+# v0.0.20 passed isolated /readyz and remote MCP communication tests.
+# The original v0.0.19 binary remains untouched for rollback.
+TUNNEL=Path("/root/botizin-tunnel/isolated-v0.0.20/tunnel-client")
 PROFILE=Path("/root/.config/tunnel-client/botizin-a22.yaml")
 KEY=Path("/root/.botizin-control-plane-key")
+LEGACY_KEY=Path("/root/.botizin-tunnel-key")
 MAPPER=ROOT/"botizin-mapa.py"
 DIAGNOSTIC=ROOT/"diagnostico_supervisor.py"
 LOG=ROOT/"supervisor.log"
@@ -61,6 +64,37 @@ def running_commands():
         except (OSError,IndexError,ValueError):
             continue
 
+def tunnel_command_verified(pid,args):
+    """Only the primary 18080 tunnel. Never stop fallback 18081 sessions."""
+    if not args or "run" not in args or "--profile" not in args:
+        return False
+    index=args.index("--profile")
+    if index+1>=len(args) or args[index+1]!="botizin-a22":
+        return False
+    if args[0]!=str(TUNNEL):
+        if args[0]!="./tunnel-client":
+            return False
+        try:
+            # PRoot/legacy shell launch: never trust a relative binary by name alone.
+            if not os.path.samefile(f"/proc/{pid}/cwd", TUNNEL.parent):
+                return False
+        except OSError:
+            return False
+    if "--health.listen-addr" in args:
+        i=args.index("--health.listen-addr")
+        if i+1>=len(args) or args[i+1]!="127.0.0.1:18080":
+            return False
+    try:
+        data=(Path("/proc")/str(pid)/"environ").read_bytes()[:65536]
+        for field in data.split(bytes([0])):
+            if field.startswith(b"HEALTH_LISTEN_ADDR="):
+                return field==b"HEALTH_LISTEN_ADDR=127.0.0.1:18080"
+    except OSError:
+        # Unknown environment is allowed only for an explicitly configured port.
+        if "--health.listen-addr" not in args:
+            return False
+    return True
+
 def pids(kind):
     found=[]
     for pid,args in running_commands():
@@ -68,10 +102,7 @@ def pids(kind):
             if args[0] in (str(PYTHON),str(PYTHON)+"3") and (str(SERVER) in args[1:] or "servidor.py" in args[1:]):
                 found.append(pid)
         elif kind=="tunnel":
-            if args[0]!=str(TUNNEL) or "run" not in args or "--profile" not in args:
-                continue
-            index=args.index("--profile")
-            if index+1<len(args) and args[index+1]=="botizin-a22":
+            if tunnel_command_verified(pid,args):
                 found.append(pid)
     return found
 
@@ -88,15 +119,26 @@ def start_tunnel():
     if not TUNNEL.is_file() or not PROFILE.is_file():
         note("TUNNEL: missing executable or profile; no installation attempted")
         return
-    try:key=KEY.read_text(encoding="utf-8").strip()
-    except OSError:
-        note("TUNNEL: private key file absent; cannot auto-start")
-        return
-    if not key.startswith("sk-") or len(key)<30:
-        note("TUNNEL: invalid private key format; refusing startup")
+    # The legacy launcher used a different private key file. The active
+    # emergency tunnel was verified with that file; prefer it if present.
+    key=None
+    for candidate in (LEGACY_KEY, KEY):
+        try:
+            value=candidate.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if value.startswith("sk-") and len(value)>=30:
+            key=value
+            break
+    if key is None:
+        note("TUNNEL: no valid existing local key; refusing startup")
         return
     env=os.environ.copy()
     env["CONTROL_PLANE_API_KEY"]=key
+    env["MCP_STARTUP_WAIT_TIMEOUT"]="60s"
+    env["HEALTH_LISTEN_ADDR"]="127.0.0.1:18080"
+    # Do not use unverified MCP_OAUTH_DISCOVERY switches: OAuth support is required.
+    env.pop("MCP_OAUTH_DISCOVERY",None)
     with (TUNNEL.parent/"tunnel-boot.log").open("ab") as log:
         proc=subprocess.Popen([str(TUNNEL),"run","--profile","botizin-a22",
               "--health.listen-addr","127.0.0.1:18080"],
@@ -141,6 +183,10 @@ def write_state(mcp,tunnel,last_mcp,last_tunnel,network):
         os.replace(temp,STATE)
     finally:
         if temp and os.path.exists(temp):os.unlink(temp)
+
+def map_due(mcp,now,last_map):
+    # LAN discovery must continue when external tunnel /readyz is 503.
+    return bool(mcp and now-last_map>MAP_INTERVAL)
 
 def main():
     with Path("/root/.botizin-supervisor.lock").open("w") as lock:
@@ -212,7 +258,7 @@ def main():
                     tunnel_bad_since=now
 
             # 3. Discovery is read-only and never blocks startup of MCP/tunnel.
-            if mcp and health==200 and MAPPER.is_file() and now-last_map>MAP_INTERVAL:
+            if map_due(mcp,now,last_map) and MAPPER.is_file():
                 if map_proc is None or map_proc.poll() is not None:
                     with (ROOT/"mapa.log").open("ab") as out:
                         map_proc=subprocess.Popen(["/usr/bin/python3",str(MAPPER)],

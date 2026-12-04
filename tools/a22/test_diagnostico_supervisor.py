@@ -39,6 +39,57 @@ class Tests(unittest.TestCase):
         self.assertIn("tunel_nao_pronto", status["alertas"])
         self.assertFalse(status["servicos"]["tunel_pronto"])
 
+    def test_classify_old_shell_launchers_without_exposing_commands(self):
+        tunnel=(b"/bin/bash\0-lc\0while true; cd /root/botizin-tunnel; "
+                b"./tunnel-client run --profile botizin-a22; sleep 15\0")
+        mcp=(b"/bin/bash\0-lc\0while true; cd /root/botizin-mcp; "
+             b".venv/bin/python servidor.py; sleep 10\0")
+        self.assertEqual(d.legacy_shell_kind(tunnel),"tunnel")
+        self.assertEqual(d.legacy_shell_kind(mcp),"mcp")
+        self.assertIsNone(d.legacy_shell_kind(b"/bin/bash\0-lc\0echo hello\0"))
+
+    def test_legacy_shells_alert_in_existing_diagnostic(self):
+        supervisor_state={"mcp":{"pids":[101]},"tunnel":{"pids":[102]}}
+        with mock.patch.object(d, "legacy_initiators",
+                               return_value={"mcp":1,"tunnel":1}), \
+             mock.patch.object(d, "tunnel_ready", return_value=200), \
+             mock.patch.object(d, "port_open", return_value=True), \
+             mock.patch.object(d, "board_summary", return_value={"mapa_atual": True,
+                      "s3": {"estado": "online"}, "wroom": {"estado": "online"}}), \
+             mock.patch.object(d, "read_json", return_value=(supervisor_state, None)), \
+             mock.patch.object(d, "recent", return_value=(True, 0)), \
+             mock.patch.object(d, "sanitized_events", return_value=[]):
+            status=d.collect()
+        self.assertIn("iniciadores_legados_paralelos",status["alertas"])
+        self.assertEqual(status["supervisor"]["iniciadores_legados"],
+                         {"mcp":1,"tunnel":1})
+
+    def test_tunnel_http_without_identified_pid_alert(self):
+        # The exact stuck state observed after a partial restart of the A22.
+        supervisor_state={"mcp":{"pids":[101]},"tunnel":{"pids":[]}}
+        with mock.patch.object(d, "tunnel_ready", return_value=503), \
+             mock.patch.object(d, "port_open", return_value=True), \
+             mock.patch.object(d, "board_summary", return_value={"mapa_atual": True,
+                      "s3": {"estado": "online"}, "wroom": {"estado": "online"}}), \
+             mock.patch.object(d, "read_json", return_value=(supervisor_state, None)), \
+             mock.patch.object(d, "recent", return_value=(True, 0)), \
+             mock.patch.object(d, "sanitized_events", return_value=[]):
+            status = d.collect()
+        self.assertIn("tunel_http_sem_pid_identificado", status["alertas"])
+        self.assertNotIn("mcp_multiplos_processos_aparentes",status["alertas"])
+
+    def test_multiple_mcp_processes_are_diagnostic_not_a_kill_command(self):
+        supervisor_state={"mcp":{"pids":[101,102]},"tunnel":{"pids":[103]}}
+        with mock.patch.object(d, "tunnel_ready", return_value=200), \
+             mock.patch.object(d, "port_open", return_value=True), \
+             mock.patch.object(d, "board_summary", return_value={"mapa_atual": True,
+                      "s3": {"estado": "online"}, "wroom": {"estado": "online"}}), \
+             mock.patch.object(d, "read_json", return_value=(supervisor_state, None)), \
+             mock.patch.object(d, "recent", return_value=(True, 0)), \
+             mock.patch.object(d, "sanitized_events", return_value=[]):
+            status = d.collect()
+        self.assertIn("mcp_multiplos_processos_aparentes",status["alertas"])
+
     def test_map_missing_not_false_offline(self):
         with tempfile.TemporaryDirectory() as folder:
             with mock.patch.object(d, "MAP", Path(folder) / "missing.json"):
